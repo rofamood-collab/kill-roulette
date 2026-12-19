@@ -26,3 +26,47 @@ $('drawMission').onclick=async()=>{const m=current(),v=$('viewer').value;if(!m||
 $('addPenalty').onclick=async()=>{const label=$('newPenalty').value.trim();if(!label){note('벌칙 내용을 입력해 주세요.',true);return}if(await act('penalty_save',{label},'벌칙 추가 완료'))$('newPenalty').value=''};$('drawPenalty').onclick=()=>{if(confirm('실패 시즌의 최종 벌칙을 추첨할까요?'))act('penalty_draw',{},'벌칙 추첨 완료')};$('clearPenalty').onclick=()=>{if(confirm('벌칙 수행 완료로 기록할까요?'))act('penalty_clear',{},'벌칙 수행 완료')};
 function tab(p){$('missionPanel').hidden=p!=='mission';$('penaltyPanel').hidden=p!=='penalty';$('missionTab').setAttribute('aria-pressed',String(p==='mission'));$('penaltyTab').setAttribute('aria-pressed',String(p==='penalty'))}$('missionTab').onclick=()=>tab('mission');$('penaltyTab').onclick=()=>tab('penalty');
 </script></body></html>
+
+<script>
+(async function passwordRecovery(){
+  const forgot=document.createElement('button');
+  forgot.type='button';forgot.textContent='비밀번호 찾기';$('loginForm').after(forgot);
+  forgot.onclick=async()=>{
+    const field=$('email');
+    if(!field.value.trim()||!field.validity.valid){$('changeEmail').click();field.focus();note('관리자 이메일을 입력하고 다시 눌러 주세요.',true);return}
+    if(!confirm('관리자 이메일로 비밀번호 재설정 링크를 보낼까요?'))return;
+    forgot.disabled=true;
+    try{
+      await request('/auth/v1/recover?redirect_to='+encodeURIComponent('https://rofamood-collab.github.io/kill-roulette/admin.html'),{email:field.value.trim()});
+      note('등록된 주소라면 재설정 메일이 발송됩니다. 가장 최근 메일의 링크를 열어 주세요.');
+    }catch{note('메일 요청 실패. 잠시 후 다시 시도해 주세요.',true)}
+    finally{forgot.disabled=false}
+  };
+  const h=new URLSearchParams(location.hash.slice(1));
+  if(!h.has('access_token')&&!h.has('error')&&!h.has('error_code'))return;
+  history.replaceState(null,'',location.pathname);
+  const expired='만료되었거나 유효하지 않은 링크예요. 비밀번호 찾기로 새 메일을 요청해 주세요.';
+  let key=h.get('access_token');
+  if(!key||h.get('type')!=='recovery')return note(expired,true);
+  const call=(path,method,body)=>fetch(BASE+'/auth/v1/'+path,{method,headers:{apikey:KEY,Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify(body),cache:'no-store',signal:AbortSignal.timeout(15000)});
+  $('login').hidden=true;
+  try{if(!(await call('user','GET')).ok){showLogin();return note(expired,true)}}catch{showLogin();return note('연결 실패. 새 메일을 요청해 주세요.',true)}
+  const form=document.createElement('form');form.className='panel login stack';
+  form.innerHTML='<h2>관리자 비밀번호 재설정</h2><label for="newPass">새 비밀번호 (12자 이상)</label><input id="newPass" type="password" autocomplete="new-password" minlength="12" required><label for="repeatPass">새 비밀번호 확인</label><input id="repeatPass" type="password" autocomplete="new-password" required><button id="savePass" class="primary" type="submit">비밀번호 변경</button><a href="admin.html">로그인으로 돌아가기</a>';
+  $('login').after(form);note('이메일 인증 완료. 새 비밀번호를 입력해 주세요.');
+  const finish=(msg,error=false)=>{key=null;form.reset();form.remove();showLogin();note(msg,error)};
+  form.onsubmit=async e=>{
+    e.preventDefault();const password=$('newPass').value;
+    if(password!==$('repeatPass').value)return note('비밀번호가 일치하지 않아요.',true);
+    const button=$('savePass');button.disabled=true;
+    try{
+      const result=await call('user','PUT',{password});
+      if([401,403].includes(result.status))return finish(expired,true);
+      if(!result.ok)return note('기존과 다른 더 강한 비밀번호로 다시 시도해 주세요.',true);
+      await call('logout?scope=local','POST',{}).catch(()=>{});
+      finish('변경 완료! 새 비밀번호로 로그인해 주세요.');
+    }catch{note('연결이 끊겼어요. 새 비밀번호로 로그인을 확인해 주세요.',true)}
+    finally{button.disabled=false}
+  };
+})();
+</script>
